@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Tabby – Tab Age Mock</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 40px auto;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      font-size: 13px;
+      color: #1a1a1a;
+      background: #e5e5e5;
+      display: flex;
+      justify-content: center;
+    }
+    .popup-frame {
+      width: 380px;
+      background: #fff;
+      border-radius: 12px;
+      box-shadow: 0 4px 24px rgba(0,0,0,0.15);
+      overflow: hidden;
+    }
+    main { padding: 14px 16px 16px; }
+
+    /* ── Header ───────────────────────────── */
+    .app-header { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+    .app-logo { flex-shrink: 0; border-radius: 10px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+    .app-header-text h1 { margin: 0 0 2px; font-size: 17px; font-weight: 650; letter-spacing: -0.02em; }
+    .tagline { margin: 0; font-size: 11px; color: #5f6368; font-weight: 500; }
+
+    /* ── Analytics ─────────────────────────── */
+    .analytics { margin: 0 0 12px; padding: 10px 12px; background: #f6f8fa; border-radius: 8px; border: 1px solid #e8eaed; }
+    .analytics-title { margin: 0 0 8px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: #5f6368; }
+    .analytics-grid { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; margin: 0; font-size: 12px; }
+    .analytics-grid dt { margin: 0; color: #444; }
+    .analytics-grid dt .sub { font-weight: 400; color: #888; }
+    .analytics-grid dd { margin: 0; font-variant-numeric: tabular-nums; font-weight: 600; text-align: right; color: #1a1a1a; }
+
+    /* ── Actions ───────────────────────────── */
+    .actions { display: flex; flex-direction: column; gap: 8px; }
+    .actions + .actions { margin-top: 8px; }
+    button { padding: 8px 12px; border-radius: 8px; border: 1px solid #ccc; background: #fff; font-size: 13px; cursor: pointer; text-align: left; }
+    button:hover { background: #f5f5f5; }
+    button.primary { background: #1a73e8; border-color: #1557b0; color: #fff; font-weight: 500; }
+    button.primary:hover { background: #1557b0; }
+    button.secondary { border-style: dashed; }
+
+    /* ── Tab age section ───────────────────── */
+    .tab-age { margin-top: 14px; padding-top: 12px; border-top: 1px solid #e8eaed; }
+    .section-toggle {
+      display: flex; align-items: center; gap: 6px; width: 100%;
+      padding: 4px 0; border: none; background: none; cursor: pointer; text-align: left;
+    }
+    .section-toggle:hover { background: none; }
+    .toggle-arrow { font-size: 9px; color: #5f6368; transition: transform 0.15s; margin-left: auto; }
+    .section-toggle[aria-expanded="true"] .toggle-arrow { transform: rotate(90deg); }
+    .tab-age-title { margin: 0; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: #5f6368; }
+    .tab-age-content.hidden { display: none; }
+    .tab-age-summary { margin: 6px 0 8px; font-size: 12px; color: #444; }
+    .tab-age-list { max-height: 220px; overflow-y: auto; border: 1px solid #e8eaed; border-radius: 8px; background: #fafafa; }
+    .tab-age-row { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-bottom: 1px solid #f0f0f0; font-size: 12px; }
+    .tab-age-row:last-child { border-bottom: none; }
+    .tab-age-row .tab-favicon { width: 16px; height: 16px; flex-shrink: 0; border-radius: 2px; background: #e0e0e0; }
+    .tab-age-row .tab-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #1a1a1a; cursor: pointer; }
+    .tab-age-row .tab-title:hover { text-decoration: underline; }
+
+    .age-badge { flex-shrink: 0; padding: 1px 6px; border-radius: 10px; font-size: 10px; font-weight: 600; white-space: nowrap; }
+    .age-badge.fresh { background: #d4edda; color: #155724; }
+    .age-badge.aging { background: #fff3cd; color: #856404; }
+    .age-badge.stale { background: #ffe0cc; color: #9a3c00; }
+    .age-badge.old   { background: #f8d7da; color: #721c24; }
+
+    .tab-age-actions { display: flex; gap: 2px; flex-shrink: 0; }
+    .tab-age-actions button { padding: 2px 4px; border: none; background: none; cursor: pointer; font-size: 13px; line-height: 1; border-radius: 4px; opacity: 0.6; }
+    .tab-age-actions button:hover { opacity: 1; background: #e8eaed; }
+
+    /* ── Settings ──────────────────────────── */
+    .settings-panel { margin-top: 14px; padding-top: 12px; border-top: 1px solid #e8eaed; }
+    .settings-gear { font-size: 14px; color: #5f6368; }
+    .settings-title { margin: 0; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: #5f6368; }
+    .settings-content.hidden { display: none; }
+    .settings-content { padding: 8px 0; }
+    .setting-row { display: flex; align-items: center; justify-content: space-between; padding: 4px 0; font-size: 12px; color: #444; }
+    .setting-row select { padding: 3px 6px; border: 1px solid #ccc; border-radius: 6px; font-size: 12px; background: #fff; }
+    .setting-row input[type="checkbox"] { width: 16px; height: 16px; cursor: pointer; }
+
+    /* ── Status ────────────────────────────── */
+    .status { margin: 12px 0 0; min-height: 1em; font-size: 12px; color: #333; line-height: 1.4; }
+
+    /* ── Faux favicon squares ─────────────── */
+    .fav-g  { background: #4285f4; }
+    .fav-gh { background: #24292e; }
+    .fav-r  { background: #ff4500; }
+    .fav-yt { background: #ff0000; }
+    .fav-so { background: #f48024; }
+    .fav-tw { background: #1da1f2; }
+    .fav-am { background: #ff9900; }
+    .fav-nyt{ background: #121212; }
+    .fav-wp { background: #636363; }
+    .fav-md { background: #000; }
+  </style>
+</head>
+<body>
+  <div class="popup-frame">
+    <main>
+      <!-- Header -->
+      <header class="app-header">
+        <div class="app-logo" style="width:40px;height:40px;background:linear-gradient(135deg,#6366f1,#8b5cf6);border-radius:10px;display:flex;align-items:center;justify-content:center;color:#fff;font-size:20px;font-weight:700;">T</div>
+        <div class="app-header-text">
+          <h1>Tabby</h1>
+          <p class="tagline">Tabs, tidied.</p>
+        </div>
+      </header>
+
+      <!-- Analytics -->
+      <section class="analytics">
+        <h2 class="analytics-title">Current tabs</h2>
+        <dl class="analytics-grid">
+          <dt>Tab count <span class="sub">(excl. chrome://)</span></dt>
+          <dd>47</dd>
+          <dt>Unique URLs</dt>
+          <dd>39</dd>
+          <dt>Duplicate tabs <span class="sub">(would close)</span></dt>
+          <dd>8</dd>
+          <dt>Duplicate groups</dt>
+          <dd>5</dd>
+        </dl>
+      </section>
+
+      <!-- Actions -->
+      <div class="actions">
+        <button class="primary">Close duplicate tabs</button>
+        <button>Export all tab links (.txt)</button>
+      </div>
+
+      <!-- ============ TAB AGE (expanded) ============ -->
+      <section class="tab-age">
+        <button type="button" class="section-toggle" aria-expanded="true">
+          <h2 class="tab-age-title">Tab age</h2>
+          <span class="toggle-arrow">&#x25B6;</span>
+        </button>
+        <div class="tab-age-content">
+          <p class="tab-age-summary">4 tabs older than 7d</p>
+          <div class="tab-age-list">
+            <!-- Old -->
+            <div class="tab-age-row">
+              <div class="tab-favicon fav-am" style="border-radius:2px"></div>
+              <span class="tab-title">Amazon.com: Mechanical Keyboard Cherry MX...</span>
+              <span class="age-badge old">2w</span>
+              <span class="tab-age-actions">
+                <button title="Bookmark">&#x2B50;</button>
+                <button title="Snooze">&#x1F4A4;</button>
+                <button title="Close">&#x2715;</button>
+              </span>
+            </div>
+            <div class="tab-age-row">
+              <div class="tab-favicon fav-nyt" style="border-radius:2px"></div>
+              <span class="tab-title">Opinion | The Future of Remote Work - NYT</span>
+              <span class="age-badge old">10d</span>
+              <span class="tab-age-actions">
+                <button title="Bookmark">&#x2B50;</button>
+                <button title="Snooze">&#x1F4A4;</button>
+                <button title="Close">&#x2715;</button>
+              </span>
+            </div>
+            <div class="tab-age-row">
+              <div class="tab-favicon fav-wp" style="border-radius:2px"></div>
+              <span class="tab-title">Concurrency - Wikipedia</span>
+              <span class="age-badge old">9d</span>
+              <span class="tab-age-actions">
+                <button title="Bookmark">&#x2B50;</button>
+                <button title="Snooze">&#x1F4A4;</button>
+                <button title="Close">&#x2715;</button>
+              </span>
+            </div>
+            <div class="tab-age-row">
+              <div class="tab-favicon fav-md" style="border-radius:2px"></div>
+              <span class="tab-title">Understanding WebSockets in 2024 - Medium</span>
+              <span class="age-badge old">8d</span>
+              <span class="tab-age-actions">
+                <button title="Bookmark">&#x2B50;</button>
+                <button title="Snooze">&#x1F4A4;</button>
+                <button title="Close">&#x2715;</button>
+              </span>
+            </div>
+            <!-- Stale -->
+            <div class="tab-age-row">
+              <div class="tab-favicon fav-r" style="border-radius:2px"></div>
+              <span class="tab-title">r/webdev - Anyone using Bun in production?</span>
+              <span class="age-badge stale">5d</span>
+              <span class="tab-age-actions">
+                <button title="Bookmark">&#x2B50;</button>
+                <button title="Snooze">&#x1F4A4;</button>
+                <button title="Close">&#x2715;</button>
+              </span>
+            </div>
+            <div class="tab-age-row">
+              <div class="tab-favicon fav-so" style="border-radius:2px"></div>
+              <span class="tab-title">javascript - How to deep clone an object?</span>
+              <span class="age-badge stale">4d</span>
+              <span class="tab-age-actions">
+                <button title="Bookmark">&#x2B50;</button>
+                <button title="Snooze">&#x1F4A4;</button>
+                <button title="Close">&#x2715;</button>
+              </span>
+            </div>
+            <!-- Aging -->
+            <div class="tab-age-row">
+              <div class="tab-favicon fav-yt" style="border-radius:2px"></div>
+              <span class="tab-title">Fireship - 10 CSS tricks you didn't know</span>
+              <span class="age-badge aging">2d</span>
+              <span class="tab-age-actions">
+                <button title="Bookmark">&#x2B50;</button>
+                <button title="Snooze">&#x1F4A4;</button>
+                <button title="Close">&#x2715;</button>
+              </span>
+            </div>
+            <div class="tab-age-row">
+              <div class="tab-favicon fav-tw" style="border-radius:2px"></div>
+              <span class="tab-title">@dan_abramov: "Just shipped a new..."</span>
+              <span class="age-badge aging">1d</span>
+              <span class="tab-age-actions">
+                <button title="Bookmark">&#x2B50;</button>
+                <button title="Snooze">&#x1F4A4;</button>
+                <button title="Close">&#x2715;</button>
+              </span>
+            </div>
+            <!-- Fresh -->
+            <div class="tab-age-row">
+              <div class="tab-favicon fav-gh" style="border-radius:2px"></div>
+              <span class="tab-title">moogacs/tabby: Dedupe tabs, export links...</span>
+              <span class="age-badge fresh">3h</span>
+              <span class="tab-age-actions">
+                <button title="Bookmark">&#x2B50;</button>
+                <button title="Snooze">&#x1F4A4;</button>
+                <button title="Close">&#x2715;</button>
+              </span>
+            </div>
+            <div class="tab-age-row">
+              <div class="tab-favicon fav-g" style="border-radius:2px"></div>
+              <span class="tab-title">chrome extension manifest v3 - Google</span>
+              <span class="age-badge fresh">25m</span>
+              <span class="tab-age-actions">
+                <button title="Bookmark">&#x2B50;</button>
+                <button title="Snooze">&#x1F4A4;</button>
+                <button title="Close">&#x2715;</button>
+              </span>
+            </div>
+          </div>
+          <div class="actions" style="margin-top:8px">
+            <button class="secondary">Close all stale tabs</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ SETTINGS (expanded) ============ -->
+      <section class="settings-panel">
+        <button type="button" class="section-toggle" aria-expanded="true">
+          <span class="settings-gear">&#x2699;</span>
+          <h2 class="settings-title">Settings</h2>
+          <span class="toggle-arrow">&#x25B6;</span>
+        </button>
+        <div class="settings-content">
+          <div class="setting-row">
+            <label>Max tab age</label>
+            <select>
+              <option>1 hour</option>
+              <option>4 hours</option>
+              <option>12 hours</option>
+              <option>1 day</option>
+              <option>3 days</option>
+              <option selected>7 days</option>
+              <option>14 days</option>
+              <option>30 days</option>
+            </select>
+          </div>
+          <div class="setting-row">
+            <label>Highlight stale tabs</label>
+            <input type="checkbox" checked />
+          </div>
+        </div>
+      </section>
+
+      <p class="status"></p>
+    </main>
+  </div>
+</body>
+</html>
