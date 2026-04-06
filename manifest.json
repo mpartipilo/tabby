@@ -3,7 +3,7 @@
   "name": "Tabby",
   "version": "0.1.0",
   "description": "Dedupe tabs, export links, and organize by smart category batches.",
-  "permissions": ["tabs", "windows", "scripting", "storage"],
+  "permissions": ["tabs", "windows", "scripting", "storage", "bookmarks", "alarms"],
   "optional_host_permissions": ["http://*/*", "https://*/*"],
   "icons": {
     "16": "icons/icon16.png",

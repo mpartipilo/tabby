@@ -51,19 +51,100 @@ function scheduleTabCountBadgeRefresh() {
   }, 120);
 }
 
+/* ── Tab birth-time tracking ────────────────────────────────────────── */
+
+async function getTabBirthTimes() {
+  const { tabBirthTimes } = await chrome.storage.local.get("tabBirthTimes");
+  return tabBirthTimes || {};
+}
+
+async function setTabBirthTimes(map) {
+  await chrome.storage.local.set({ tabBirthTimes: map });
+}
+
+async function recordTabBirth(tabId) {
+  const m = await getTabBirthTimes();
+  if (!m[tabId]) {
+    m[tabId] = Date.now();
+    await setTabBirthTimes(m);
+  }
+}
+
+async function forgetTabBirth(tabId) {
+  const m = await getTabBirthTimes();
+  delete m[tabId];
+  await setTabBirthTimes(m);
+}
+
+async function seedBirthTimesForExistingTabs() {
+  const tabs = await chrome.tabs.query({});
+  const m = await getTabBirthTimes();
+  const openIds = new Set(tabs.map((t) => String(t.id)));
+  // Add missing entries
+  const now = Date.now();
+  for (const t of tabs) {
+    if (t.id != null && !m[t.id]) {
+      m[t.id] = now;
+    }
+  }
+  // Prune stale entries
+  for (const key of Object.keys(m)) {
+    if (!openIds.has(key)) delete m[key];
+  }
+  await setTabBirthTimes(m);
+}
+
+/* ── Snooze support ─────────────────────────────────────────────────── */
+
+chrome.alarms.onAlarm.addListener(async (alarm) => {
+  if (!alarm.name.startsWith("snooze-")) return;
+  const id = alarm.name.slice("snooze-".length);
+  const { snoozedTabs } = await chrome.storage.local.get("snoozedTabs");
+  const list = snoozedTabs || [];
+  const entry = list.find((e) => e.id === id);
+  if (entry) {
+    try {
+      await chrome.tabs.create({ url: entry.url, active: false });
+    } catch { /* ignore */ }
+    const updated = list.filter((e) => e.id !== id);
+    await chrome.storage.local.set({ snoozedTabs: updated });
+  }
+});
+
+/* ── Event listeners ────────────────────────────────────────────────── */
+
 chrome.runtime.onInstalled.addListener(() => {
   refreshTabCountBadge();
+  seedBirthTimesForExistingTabs();
 });
 chrome.runtime.onStartup?.addListener(() => {
   refreshTabCountBadge();
+  seedBirthTimesForExistingTabs();
 });
 
-chrome.tabs.onCreated.addListener(scheduleTabCountBadgeRefresh);
-chrome.tabs.onRemoved.addListener(scheduleTabCountBadgeRefresh);
+chrome.tabs.onCreated.addListener((tab) => {
+  scheduleTabCountBadgeRefresh();
+  if (tab.id != null) recordTabBirth(tab.id);
+});
+chrome.tabs.onRemoved.addListener((tabId) => {
+  scheduleTabCountBadgeRefresh();
+  forgetTabBirth(tabId);
+});
 chrome.tabs.onMoved.addListener(scheduleTabCountBadgeRefresh);
 chrome.tabs.onDetached.addListener(scheduleTabCountBadgeRefresh);
 chrome.tabs.onAttached.addListener(scheduleTabCountBadgeRefresh);
-chrome.tabs.onReplaced.addListener(scheduleTabCountBadgeRefresh);
+chrome.tabs.onReplaced.addListener((addedTabId, removedTabId) => {
+  scheduleTabCountBadgeRefresh();
+  // Transfer birth time from old to new tab ID
+  (async () => {
+    const m = await getTabBirthTimes();
+    if (m[removedTabId]) {
+      m[addedTabId] = m[removedTabId];
+      delete m[removedTabId];
+      await setTabBirthTimes(m);
+    }
+  })();
+});
 chrome.tabs.onUpdated.addListener((_tabId, changeInfo) => {
   if (changeInfo.status === "complete" || changeInfo.url != null) {
     scheduleTabCountBadgeRefresh();
@@ -71,6 +152,7 @@ chrome.tabs.onUpdated.addListener((_tabId, changeInfo) => {
 });
 
 refreshTabCountBadge();
+seedBirthTimesForExistingTabs();
 
 /**
  * @param {string} runId
@@ -303,6 +385,31 @@ async function applyOrganizeGroups(groups, runId) {
 }
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  if (msg.type === "GET_TAB_AGES") {
+    getTabBirthTimes().then((birthTimes) => {
+      sendResponse({ ok: true, birthTimes });
+    });
+    return true;
+  }
+
+  if (msg.type === "SNOOZE_TAB") {
+    (async () => {
+      try {
+        const id = `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+        const wakeAt = Date.now() + (msg.duration || 60) * 60 * 1000;
+        await chrome.alarms.create(`snooze-${id}`, { when: wakeAt });
+        const { snoozedTabs } = await chrome.storage.local.get("snoozedTabs");
+        const list = snoozedTabs || [];
+        list.push({ id, url: msg.url, title: msg.title, wakeAt });
+        await chrome.storage.local.set({ snoozedTabs: list });
+        sendResponse({ ok: true, id });
+      } catch (e) {
+        sendResponse({ ok: false, error: String(e?.message || e) });
+      }
+    })();
+    return true;
+  }
+
   if (msg.type !== "ORGANIZE_APPLY") return false;
 
   const groups = msg.groups || [];

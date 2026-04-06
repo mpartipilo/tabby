@@ -762,6 +762,42 @@ function togglePreviewPanel(wrap, show) {
   wrap.hidden = !show;
 }
 
+/* ── Tab age helpers ─────────────────────────────────────────────── */
+
+const MS_MINUTE = 60_000;
+const MS_HOUR = 3_600_000;
+const MS_DAY = 86_400_000;
+const MS_WEEK = 604_800_000;
+
+/**
+ * @param {number} ms age in milliseconds
+ * @returns {string}
+ */
+function formatAge(ms) {
+  if (ms < MS_HOUR) return `${Math.max(1, Math.floor(ms / MS_MINUTE))}m`;
+  if (ms < MS_DAY) return `${Math.floor(ms / MS_HOUR)}h`;
+  if (ms < MS_WEEK) return `${Math.floor(ms / MS_DAY)}d`;
+  return `${Math.floor(ms / MS_WEEK)}w`;
+}
+
+/**
+ * @param {number} ms
+ * @returns {"fresh"|"aging"|"stale"|"old"}
+ */
+function getAgeTier(ms) {
+  if (ms < MS_DAY) return "fresh";
+  if (ms < 3 * MS_DAY) return "aging";
+  if (ms < 7 * MS_DAY) return "stale";
+  return "old";
+}
+
+const SNOOZE_OPTIONS = [
+  { label: "1 hour", minutes: 60 },
+  { label: "4 hours", minutes: 240 },
+  { label: "Tomorrow", minutes: 24 * 60 },
+  { label: "Next week", minutes: 7 * 24 * 60 },
+];
+
 document.addEventListener("DOMContentLoaded", () => {
   const analyticsEl = document.getElementById("analytics");
   const statusEl = document.getElementById("status");
@@ -790,6 +826,223 @@ document.addEventListener("DOMContentLoaded", () => {
   refreshAnalytics().catch((e) => {
     setStatus(statusEl, String(e?.message || e), true);
   });
+
+  /* ── Tab age UI ──────────────────────────────────────────────────── */
+
+  const tabAgeToggle = document.getElementById("tabAgeToggle");
+  const tabAgeContent = document.getElementById("tabAgeContent");
+  const tabAgeSummary = document.getElementById("tabAgeSummary");
+  const tabAgeListEl = document.getElementById("tabAgeList");
+  const closeAllStaleBtn = document.getElementById("closeAllStale");
+
+  const settingsToggle = document.getElementById("settingsToggle");
+  const settingsContent = document.getElementById("settingsContent");
+  const maxAgeHoursSelect = document.getElementById("maxAgeHours");
+  const highlightStaleCheck = document.getElementById("highlightStale");
+
+  /** @type {{ maxAgeHours: number; highlightStale: boolean }} */
+  let tabbySettings = { maxAgeHours: 168, highlightStale: true };
+
+  // Collapsible toggles
+  function setupToggle(btn, panel) {
+    btn.addEventListener("click", () => {
+      const expanded = btn.getAttribute("aria-expanded") === "true";
+      btn.setAttribute("aria-expanded", String(!expanded));
+      panel.classList.toggle("hidden", expanded);
+    });
+  }
+  setupToggle(tabAgeToggle, tabAgeContent);
+  setupToggle(settingsToggle, settingsContent);
+
+  // Load settings
+  async function loadSettings() {
+    const { tabbySettings: saved } = await chrome.storage.sync.get("tabbySettings");
+    if (saved) {
+      tabbySettings = { ...tabbySettings, ...saved };
+    }
+    maxAgeHoursSelect.value = String(tabbySettings.maxAgeHours);
+    highlightStaleCheck.checked = tabbySettings.highlightStale;
+  }
+
+  async function saveSettings() {
+    tabbySettings.maxAgeHours = Number(maxAgeHoursSelect.value);
+    tabbySettings.highlightStale = highlightStaleCheck.checked;
+    await chrome.storage.sync.set({ tabbySettings });
+  }
+
+  maxAgeHoursSelect.addEventListener("change", async () => {
+    await saveSettings();
+    await renderTabAgeList();
+  });
+  highlightStaleCheck.addEventListener("change", saveSettings);
+
+  /** Close any open snooze picker */
+  function closeAllSnoozePickers() {
+    tabAgeListEl.querySelectorAll(".snooze-picker.open").forEach((el) => {
+      el.classList.remove("open");
+    });
+  }
+
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest(".snooze-wrap")) closeAllSnoozePickers();
+  });
+
+  /** @type {{ tab: chrome.tabs.Tab; age: number }[]} */
+  let currentAgeList = [];
+
+  async function renderTabAgeList() {
+    const now = Date.now();
+    try {
+      const [tabs, response] = await Promise.all([
+        getNormalTabs(),
+        chrome.runtime.sendMessage({ type: "GET_TAB_AGES" }),
+      ]);
+      const birthTimes = response?.birthTimes || {};
+
+      currentAgeList = tabs
+        .map((tab) => ({
+          tab,
+          age: birthTimes[tab.id] ? now - birthTimes[tab.id] : 0,
+        }))
+        .sort((a, b) => b.age - a.age);
+
+      const maxAgeMs = tabbySettings.maxAgeHours * MS_HOUR;
+      const staleCount = currentAgeList.filter((e) => e.age > maxAgeMs).length;
+      const thresholdLabel = tabbySettings.maxAgeHours >= 24
+        ? `${tabbySettings.maxAgeHours / 24}d`
+        : `${tabbySettings.maxAgeHours}h`;
+      tabAgeSummary.textContent = `${staleCount} tab${staleCount !== 1 ? "s" : ""} older than ${thresholdLabel}`;
+
+      tabAgeListEl.innerHTML = "";
+      for (const { tab, age } of currentAgeList) {
+        const row = document.createElement("div");
+        row.className = "tab-age-row";
+
+        // Favicon
+        const favicon = document.createElement("img");
+        favicon.className = "tab-favicon";
+        favicon.width = 16;
+        favicon.height = 16;
+        favicon.src = tab.favIconUrl || `chrome://favicon/size/16@1x/${tab.url}`;
+        favicon.onerror = () => { favicon.style.visibility = "hidden"; };
+        row.appendChild(favicon);
+
+        // Title
+        const title = document.createElement("span");
+        title.className = "tab-title";
+        title.textContent = tab.title || tab.url || "Untitled";
+        title.title = tab.url || "";
+        title.addEventListener("click", () => {
+          chrome.tabs.update(tab.id, { active: true });
+          chrome.windows.update(tab.windowId, { focused: true });
+        });
+        row.appendChild(title);
+
+        // Age badge
+        const badge = document.createElement("span");
+        const tier = getAgeTier(age);
+        badge.className = `age-badge ${tier}`;
+        badge.textContent = formatAge(age);
+        row.appendChild(badge);
+
+        // Action buttons
+        const actions = document.createElement("span");
+        actions.className = "tab-age-actions";
+
+        // Bookmark
+        const bookmarkBtn = document.createElement("button");
+        bookmarkBtn.textContent = "\u2B50";
+        bookmarkBtn.title = "Bookmark & close";
+        bookmarkBtn.addEventListener("click", async () => {
+          try {
+            await chrome.bookmarks.create({ url: tab.url, title: tab.title });
+            await chrome.tabs.remove(tab.id);
+            await renderTabAgeList();
+          } catch (e) {
+            setStatus(statusEl, String(e?.message || e), true);
+          }
+        });
+        actions.appendChild(bookmarkBtn);
+
+        // Snooze
+        const snoozeWrap = document.createElement("span");
+        snoozeWrap.className = "snooze-wrap";
+        const snoozeBtn = document.createElement("button");
+        snoozeBtn.textContent = "\uD83D\uDCA4";
+        snoozeBtn.title = "Snooze tab";
+        const picker = document.createElement("div");
+        picker.className = "snooze-picker";
+        for (const opt of SNOOZE_OPTIONS) {
+          const optBtn = document.createElement("button");
+          optBtn.textContent = opt.label;
+          optBtn.addEventListener("click", async () => {
+            try {
+              await chrome.runtime.sendMessage({
+                type: "SNOOZE_TAB",
+                url: tab.url,
+                title: tab.title,
+                duration: opt.minutes,
+              });
+              await chrome.tabs.remove(tab.id);
+              await renderTabAgeList();
+            } catch (e) {
+              setStatus(statusEl, String(e?.message || e), true);
+            }
+          });
+          picker.appendChild(optBtn);
+        }
+        snoozeBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          closeAllSnoozePickers();
+          picker.classList.toggle("open");
+        });
+        snoozeWrap.appendChild(snoozeBtn);
+        snoozeWrap.appendChild(picker);
+        actions.appendChild(snoozeWrap);
+
+        // Close
+        const closeBtn = document.createElement("button");
+        closeBtn.textContent = "\u2715";
+        closeBtn.title = "Close tab";
+        closeBtn.addEventListener("click", async () => {
+          try {
+            await chrome.tabs.remove(tab.id);
+            await renderTabAgeList();
+          } catch (e) {
+            setStatus(statusEl, String(e?.message || e), true);
+          }
+        });
+        actions.appendChild(closeBtn);
+
+        row.appendChild(actions);
+        tabAgeListEl.appendChild(row);
+      }
+    } catch (e) {
+      tabAgeSummary.textContent = "Unable to load tab ages.";
+      console.error("[Tabby] tab age error", e);
+    }
+  }
+
+  // Close all stale
+  closeAllStaleBtn.addEventListener("click", async () => {
+    const maxAgeMs = tabbySettings.maxAgeHours * MS_HOUR;
+    const stale = currentAgeList.filter((e) => e.age > maxAgeMs);
+    if (stale.length === 0) {
+      setStatus(statusEl, "No stale tabs to close.");
+      return;
+    }
+    try {
+      await chrome.tabs.remove(stale.map((e) => e.tab.id));
+      setStatus(statusEl, `Closed ${stale.length} stale tab(s).`);
+      await renderTabAgeList();
+      await refreshAnalytics();
+    } catch (e) {
+      setStatus(statusEl, String(e?.message || e), true);
+    }
+  });
+
+  // Init tab age
+  loadSettings().then(() => renderTabAgeList());
 
   closeDupesBtn.addEventListener("click", async () => {
     setStatus(statusEl, "Working…");
